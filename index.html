@@ -35,6 +35,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--green)}
   <video id="tvpip" playsinline muted autoplay hidden></video>
   <div id="tvrep" hidden data-act="repskip"><video id="repvid" playsinline muted></video><span class="reptag" id="reptag">Repris</span></div>
   <div id="tvstat" role="status"></div>
+  <div id="tvinfo" hidden></div>
   <div id="tvbug" aria-live="polite">
     <div class="bh"><span id="tvround"></span><span id="tvleg"></span></div>
     <div class="brow" id="tvA"><span class="cos"></span><i class="dot"></i><span class="tvn"></span><span class="tvl num"></span><span class="tvr num"></span></div>
@@ -44,6 +45,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--green)}
     <select id="camsel" aria-label="Välj kamera"><option value="">Ingen kamera</option><option value="phone">Mobilen</option></select>
     <button class="btn sm" data-act="reptoggle" id="repbtn">Repris: på</button>
     <button class="btn sm" data-act="repshow">Visa repris (R)</button>
+    <button class="btn sm" data-act="tvinfo">Info (I)</button>
     <button class="btn sm" data-act="tvmirror">Spegla</button>
     <button class="btn sm" data-act="tvfull">Helskärm</button>
     <button class="btn sm" data-act="tvoff">Stäng TV-läge</button>
@@ -56,7 +58,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--green)}
   <div id="csbar">
     <div class="seg" id="csrole" role="group" aria-label="Vad filmar mobilen"><button data-act="csrole" data-v="board">Filmar tavlan</button><button data-act="csrole" data-v="players">Filmar spelarna</button></div>
     <div id="csstat" role="status">Startar kameran…</div>
-    <div class="grid2"><button class="btn sm" data-act="csflip">Byt kamera</button><button class="btn pri sm" data-act="csstop">Sluta filma</button></div>
+    <div id="csinfo"></div>
+    <div class="grid3"><button class="btn sm" data-act="csflip">Byt kamera</button><button class="btn sm" data-act="csq" id="csqbtn">Kvalitet: 720p</button><button class="btn pri sm" data-act="csstop">Sluta filma</button></div>
   </div>
 </div>
 
@@ -266,6 +269,8 @@ tr.q2 td.l{padding-left:.6em}
 .reptag::before{content:"";display:inline-block;width:.5em;height:.5em;border-radius:50%;background:var(--cream);margin-right:.45em;vertical-align:.08em;animation:pulse 1s infinite}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px}
 .seg button{border:1.5px solid #ffffff55;border-radius:12px;padding:.5em;color:var(--cream);font-weight:600;background:#00000055}
+#tvinfo{position:absolute;top:3vmin;left:3vmin;max-width:60vw;background:#000000b8;color:#e8efe9;font:12px/1.5 ui-monospace,Consolas,monospace;padding:.6em .8em;border-radius:.5em}
+#csinfo{color:#cfe0d4;font-size:.8rem;text-align:center;min-height:1.2em;margin-bottom:8px}
 .seg button.on{background:var(--cream);color:var(--board);border-color:var(--cream)}
 #csvid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #csbar{position:absolute;left:0;right:0;bottom:0;padding:14px 14px calc(14px + env(safe-area-inset-bottom));background:linear-gradient(180deg,transparent,#16392af0 35%)}
@@ -803,7 +808,38 @@ function openTV(){
   if(last==='phone'||!last)tvStatus(DB?'Filma med mobilen: öppna samma match på mobilen och tryck på Filma.':'');
   else startCam(last);
 }
+var INFO={t:null,last:{}};
+function toggleInfo(){var el=$('tvinfo');el.hidden=!el.hidden;clearInterval(INFO.t);if(!el.hidden){infoTick();INFO.t=setInterval(infoTick,1000)}}
+function infoTick(){
+  var el=$('tvinfo');if(el.hidden||!S.ui.tv){clearInterval(INFO.t);return}
+  var rows=[],jobs=[];
+  if(STREAM){var st=STREAM.getVideoTracks()[0],g=st?st.getSettings():{};rows.push('Datorns kamera: '+(g.width||'?')+'×'+(g.height||'?')+', '+Math.round(g.frameRate||0)+' bilder/s')}
+  Object.keys(RXS).forEach(function(k){
+    var s=RXS[k];
+    jobs.push(s.pc.getStats().then(function(r){
+      var inb=null,rtt=null;
+      r.forEach(function(x){
+        if(x.type==='inbound-rtp'&&(x.kind==='video'||x.mediaType==='video'))inb=x;
+        if(x.type==='candidate-pair'&&x.nominated&&x.state==='succeeded'&&x.currentRoundTripTime!=null)rtt=x.currentRoundTripTime;
+      });
+      var name=s.role==='players'?'Spelarna':'Tavlan';
+      if(!inb)return name+': väntar på bild';
+      var p=INFO.last[k],mb=p?((inb.bytesReceived-p.b)*8/((inb.timestamp-p.t)/1000)/1e6):0;
+      var lossPct=p?(function(){var dl=inb.packetsLost-p.l,dr=inb.packetsReceived-p.r;return dl+dr>0?dl/(dl+dr)*100:0})():0;
+      INFO.last[k]={b:inb.bytesReceived,t:inb.timestamp,l:inb.packetsLost,r:inb.packetsReceived};
+      var codec='';r.forEach(function(x){if(x.type==='codec'&&x.id===inb.codecId)codec=x.mimeType.replace('video/','')});
+      return name+': '+(inb.frameWidth||'?')+'×'+(inb.frameHeight||'?')+', '+Math.round(inb.framesPerSecond||0)+' bilder/s, '+mb.toFixed(1)+' Mbit/s, '+
+        'förlust '+lossPct.toFixed(1)+' %'+(rtt!=null?', ping '+Math.round(rtt*1000)+' ms':'')+(codec?', '+codec:'');
+    }).catch(function(){return ''}));
+  });
+  Promise.all(jobs).then(function(rs){
+    rows=rows.concat(rs.filter(Boolean));
+    if(REC.stream)rows.push('Repris spelas in ('+(REC.type||'standard').replace('video/','').replace(';codecs=',' ')+')');
+    el.innerHTML=(rows.length?rows:['Ingen kamera ansluten']).map(esc).join('<br>');
+  });
+}
 function closeTV(){
+  $('tvinfo').hidden=true;clearInterval(INFO.t);
   S.ui.tv=false;$('tv').hidden=true;document.body.style.overflow='';
   stopCam();tvUnlisten();stopRec();hideReplay();tvStatus('');
   if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen().catch(function(){});
@@ -889,6 +925,26 @@ function dropSession(sid){
   delete RXS[sid];layoutTV();
 }
 function dropRole(r,tell){Object.keys(RXS).forEach(function(k){if(RXS[k].role===r){dropSession(k);if(tell&&DB)DB.doc(P('cam/'+k)).set({ended:true},{merge:true}).catch(function(){})}})}
+/* Säger åt mobilen att börja på ~2,5 Mbit/s i stället för ~0,3 och klättra långsamt.
+   Ändrar bara svaret som skickas till mobilen, inte datorns egen anslutning. */
+function fastStart(sdp){
+  try{
+    var L=sdp.split('\r\n'),out=[],inVideo=false,pts={},hasF={};
+    L.forEach(function(l){if(/^m=/.test(l))inVideo=/^m=video/.test(l);var m=inVideo&&l.match(/^a=rtpmap:(\d+) (H264|VP8|VP9|AV1)\//i);if(m)pts[m[1]]=1});
+    var X='x-google-start-bitrate=2500;x-google-min-bitrate=600;x-google-max-bitrate=9000';
+    inVideo=false;
+    L.forEach(function(l){
+      if(/^m=/.test(l))inVideo=/^m=video/.test(l);
+      var f=inVideo&&l.match(/^a=fmtp:(\d+) /);
+      if(f&&pts[f[1]]){out.push(l+';'+X);hasF[f[1]]=1;return}
+      out.push(l);
+      if(inVideo&&/^c=/.test(l))out.push('b=AS:9000');
+      var r=inVideo&&l.match(/^a=rtpmap:(\d+) /);
+      if(r&&pts[r[1]]&&!new RegExp('^a=fmtp:'+r[1]+' ','m').test(sdp))out.push('a=fmtp:'+r[1]+' '+X);
+    });
+    return out.join('\r\n');
+  }catch(e){return sdp}
+}
 function acceptOffer(sid,offer,role){
   dropRole(role,true); /* en ny mobil med samma roll tar över, den gamla får besked */
   if(role==='board')stopCam();
@@ -897,7 +953,12 @@ function acceptOffer(sid,offer,role){
   if(role==='board'){try{localStorage.setItem('dart_cam','phone')}catch(e){}var sel=$('camsel');if(sel)sel.value='phone'}
   tvStatus(ROLENAME[role]+' ansluter…');
   pc.onicecandidate=function(e){if(e.candidate)DB.collection(base+'/tv').add(e.candidate.toJSON()).catch(function(){})};
-  pc.ontrack=function(e){if(RXS[sid]!==s)return;s.stream=e.streams[0]||new MediaStream([e.track]);layoutTV()};
+  pc.ontrack=function(e){
+    if(RXS[sid]!==s)return;
+    /* en liten buffert (0,15 s) jämnar ut wifi-hack utan märkbar fördröjning */
+    try{e.receiver.jitterBufferTarget=150}catch(x){}try{e.receiver.playoutDelayHint=0.15}catch(x){}
+    s.stream=e.streams[0]||new MediaStream([e.track]);layoutTV();
+  };
   pc.onconnectionstatechange=function(){
     if(RXS[sid]!==s)return;
     var st=pc.connectionState;
@@ -908,7 +969,7 @@ function acceptOffer(sid,offer,role){
   pc.setRemoteDescription(offer)
     .then(function(){return pc.createAnswer()})
     .then(function(a){return pc.setLocalDescription(a)})
-    .then(function(){return DB.doc(base).update({answer:{type:pc.localDescription.type,sdp:pc.localDescription.sdp}})})
+    .then(function(){return DB.doc(base).update({answer:{type:pc.localDescription.type,sdp:fastStart(pc.localDescription.sdp)}})})
     .then(function(){
       if(RXS[sid]!==s)return;
       s.unsubC=DB.collection(base+'/pc').onSnapshot(function(q){
@@ -924,7 +985,7 @@ var REC={stream:null,slots:[],type:''},REC_L=21000,REC_N=3,REP={url:null,timer:n
 function replayOn(){try{return localStorage.getItem('dart_replay')!=='0'}catch(e){return true}}
 function repBtn(){var b=$('repbtn');if(b)b.textContent=replayOn()?'Repris: på':'Repris: av'}
 function recType(){
-  var c=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm','video/mp4'];
+  var c=['video/webm;codecs=h264','video/webm;codecs=vp8','video/webm','video/mp4']; /* H.264/VP8 är mycket lättare för datorn än VP9 */
   for(var i=0;i<c.length;i++)try{if(MediaRecorder.isTypeSupported(c[i]))return c[i]}catch(e){}
   return '';
 }
@@ -940,7 +1001,7 @@ function startSlot(i){
   clearTimeout(s.timer);
   if(s.mr&&s.mr.state!=='inactive'){s.mr.ondataavailable=null;s.mr.onstop=null;try{s.mr.stop()}catch(e){}}
   var mr;
-  try{mr=new MediaRecorder(REC.stream,REC.type?{mimeType:REC.type,videoBitsPerSecond:3000000}:{})}catch(e){return}
+  try{mr=new MediaRecorder(REC.stream,REC.type?{mimeType:REC.type,videoBitsPerSecond:2500000}:{})}catch(e){return}
   var chunks=[];s.mr=mr;s.chunks=chunks;s.start=Date.now();
   mr.ondataavailable=function(e){if(e.data&&e.data.size)chunks.push(e.data)};
   try{mr.start(1000)}catch(e){return}
@@ -1001,22 +1062,65 @@ function openSender(){
   $('cs').hidden=false;keepAwake();
   if(TX.role)startSender();else csStatus('Vad ska den här mobilen filma? Välj ovan. Med två mobiler kan den ena filma tavlan och den andra spelarna.');
 }
+var QUAL={'720':{w:1280,h:720,br:5000000,n:'720p'},'1080':{w:1920,h:1080,br:9000000,n:'1080p'}};
+/* H.264 först: mobiler kodar det i hårdvara, vilket ger jämnare bild och mindre värme */
+function preferCodecs(tr){
+  try{
+    if(!tr.setCodecPreferences||!window.RTCRtpReceiver||!RTCRtpReceiver.getCapabilities)return;
+    var cs=RTCRtpReceiver.getCapabilities('video').codecs.slice();
+    var rank=function(c){var m=c.mimeType.toLowerCase();if(m==='video/h264')return /packetization-mode=1/.test(c.sdpFmtpLine||'')?0:1;if(m==='video/vp8')return 2;if(m==='video/rtx'||m==='video/red'||m==='video/ulpfec')return 9;return 5};
+    cs.sort(function(a,b){return rank(a)-rank(b)});
+    tr.setCodecPreferences(cs);
+  }catch(e){}
+}
+function tuneSender(sender,br){
+  try{
+    var p=sender.getParameters();if(!p.encodings||!p.encodings.length)p.encodings=[{}];
+    p.encodings[0].maxBitrate=br;p.encodings[0].maxFramerate=30;
+    p.degradationPreference='maintain-framerate'; /* sänk hellre skärpan än bildfrekvensen när nätet är svagt */
+    sender.setParameters(p).catch(function(){});
+  }catch(e){}
+}
+var LIMIT={cpu:'mobilens processor',bandwidth:'wifi-nätet',other:'annat'};
+function sendStats(pc){
+  if(TX.statT)clearInterval(TX.statT);
+  var last=null;
+  TX.statT=setInterval(function(){
+    if(TX.pc!==pc){clearInterval(TX.statT);return}
+    pc.getStats().then(function(r){
+      var o=null;r.forEach(function(s){if(s.type==='outbound-rtp'&&(s.kind==='video'||s.mediaType==='video'))o=s});
+      if(!o)return;
+      var mb=last?((o.bytesSent-last.b)*8/((o.timestamp-last.t)/1000)/1e6):0;last={b:o.bytesSent,t:o.timestamp};
+      var txt=(o.frameWidth?o.frameWidth+'×'+o.frameHeight+', ':'')+(o.framesPerSecond?Math.round(o.framesPerSecond)+' bilder/s, ':'')+mb.toFixed(1)+' Mbit/s';
+      var lim=o.qualityLimitationReason;
+      if(lim&&lim!=='none')txt+='. Begränsas av '+(LIMIT[lim]||lim);
+      $('csinfo').textContent=txt;
+    }).catch(function(){});
+  },2000);
+}
+function csQBtn(){var b=$('csqbtn');if(b)b.textContent='Kvalitet: '+(QUAL[TX.q]||QUAL['720']).n}
 function startSender(){
+  if(!TX.q){try{TX.q=localStorage.getItem('dart_q')||'720'}catch(e){TX.q='720'}}csQBtn();
   endSender();
   csStatus('Startar kameran…');
-  navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:TX.facing},width:{ideal:1280},height:{ideal:720}},audio:false}).then(function(st){
+  var q=QUAL[TX.q]||QUAL['720'];
+  navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:TX.facing},width:{ideal:q.w},height:{ideal:q.h},frameRate:{ideal:30,max:30}},audio:false}).then(function(st){
     if($('cs').hidden){st.getTracks().forEach(function(t){t.stop()});return}
     TX.stream=st;var v=$('csvid');v.srcObject=st;v.play().catch(function(){});
     v.style.transform=TX.facing==='user'?'scaleX(-1)':'';
     var sid=uid()+uid(),base=P('cam/'+sid),pc=new RTCPeerConnection(ICE),role=TX.role;
     TX.sid=sid;TX.pc=pc;
-    st.getTracks().forEach(function(t){pc.addTrack(t,st)});
+    var track=st.getVideoTracks()[0],tr=null;
+    try{track.contentHint='motion'}catch(e){} /* prioritera jämn rörelse framför skärpa i stillbild */
+    try{tr=pc.addTransceiver(track,{direction:'sendonly',streams:[st],sendEncodings:[{maxBitrate:q.br,maxFramerate:30}]})}
+    catch(e){pc.addTrack(track,st)}
+    if(tr)preferCodecs(tr);
     var queue=[],what=role==='players'?'spelarna':'tavlan';
     pc.onicecandidate=function(e){if(e.candidate)DB.collection(base+'/pc').add(e.candidate.toJSON()).catch(function(){})};
     pc.onconnectionstatechange=function(){
       if(TX.pc!==pc)return;
       var s=pc.connectionState;
-      if(s==='connected')csStatus('Filmar '+what+' till datorn. Låt mobilen ligga kvar med skärmen på.');
+      if(s==='connected'){csStatus('Filmar '+what+' till datorn. Låt mobilen ligga kvar med skärmen på.');if(tr)tuneSender(tr.sender,q.br);sendStats(pc)}
       else if(s==='disconnected')csStatus('Tappade kontakten med datorn…');
       else if(s==='failed')csStatus('Kunde inte koppla upp. Se till att mobilen och datorn är på samma wifi och tryck på Byt kamera för att försöka igen.');
     };
@@ -1050,6 +1154,7 @@ function startSender(){
 }
 function endSender(){
   TX.subs.forEach(function(u){try{u()}catch(e){}});TX.subs=[];
+  if(TX.statT){clearInterval(TX.statT);TX.statT=null}$('csinfo').textContent='';
   if(TX.timer){clearInterval(TX.timer);TX.timer=null}
   if(TX.pc){try{TX.pc.close()}catch(e){}TX.pc=null}
   if(TX.stream){TX.stream.getTracks().forEach(function(t){t.stop()});TX.stream=null}
@@ -1504,7 +1609,7 @@ function resetsSchedule(fn){
   if(!S.started){fn();return}
   ask('Spelschemat görs om och alla resultat nollställs.','Fortsätt',fn);
 }
-var FREE={tab:1,open:1,back:1,close:1,home:1,copy:1,share:1,sumcopy:1,takeover:1,tvon:1,tvoff:1,cam:1,tvmirror:1,tvfull:1,bigimg:1,photo:1,sendcam:1,csflip:1,csstop:1,csrole:1,reptoggle:1,repshow:1,repskip:1,
+var FREE={tab:1,open:1,back:1,close:1,home:1,copy:1,share:1,sumcopy:1,takeover:1,tvon:1,tvoff:1,cam:1,tvmirror:1,tvfull:1,bigimg:1,photo:1,sendcam:1,csflip:1,csstop:1,csrole:1,csq:1,tvinfo:1,reptoggle:1,repshow:1,repskip:1,
   newt:1,opent:1,tmenu:1,join:1,paste:1,doimport:1,sharet:1,dupt:1,deltour:1,confirmyes:1};
 document.addEventListener('click',function(e){
   var b=e.target.closest('[data-act]');if(!b)return;
@@ -1528,6 +1633,8 @@ document.addEventListener('click',function(e){
   case 'reptoggle':try{localStorage.setItem('dart_replay',replayOn()?'0':'1')}catch(x){}repBtn();layoutTV();toast(replayOn()?'Repris på':'Repris av');return;
   case 'repshow':if(!REC.stream){toast('Ingen kamera att visa repris från');return}showReplay('Repris',0);return;
   case 'repskip':hideReplay();return;
+  case 'csq':TX.q=TX.q==='1080'?'720':'1080';try{localStorage.setItem('dart_q',TX.q)}catch(x){}csQBtn();if(TX.role)startSender();return;
+  case 'tvinfo':toggleInfo();return;
   case 'csflip':TX.facing=TX.facing==='user'?'environment':'user';startSender();return;
   case 'csstop':closeSender();return;
   case 'takeover':takeOver();return;
@@ -1637,6 +1744,7 @@ document.addEventListener('keydown',function(e){
   }
   if(S.ui.modal&&S.ui.modal.type==='finish'&&/^[123]$/.test(e.key)){finishLeg(+e.key);return}
   if(S.ui.tv&&(e.key==='r'||e.key==='R')&&!e.ctrlKey&&!e.metaKey){if(REC.stream)showReplay('Repris',0);return}
+  if(S.ui.tv&&(e.key==='i'||e.key==='I')&&!e.ctrlKey&&!e.metaKey){toggleInfo();return}
   if(S.ui.tv&&e.key==='Escape'&&!$('tvrep').hidden){hideReplay();return}
   if(S.ui.tab!=='match'||S.ui.modal||RO||!ROOM)return;
   var m=match(S.ui.match);if(!m||m.done)return;
