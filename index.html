@@ -844,10 +844,11 @@ function infoTick(){
       if(!inb)return name+': väntar på bild';
       var p=INFO.last[k],mb=p?((inb.bytesReceived-p.b)*8/((inb.timestamp-p.t)/1000)/1e6):0;
       var lossPct=p?(function(){var dl=inb.packetsLost-p.l,dr=inb.packetsReceived-p.r;return dl+dr>0?dl/(dl+dr)*100:0})():0;
-      INFO.last[k]={b:inb.bytesReceived,t:inb.timestamp,l:inb.packetsLost,r:inb.packetsReceived};
+      var drop=p&&inb.framesDropped!=null?inb.framesDropped-p.fd:0,frz=p&&inb.freezeCount!=null?inb.freezeCount-p.fz:0;
+      INFO.last[k]={b:inb.bytesReceived,t:inb.timestamp,l:inb.packetsLost,r:inb.packetsReceived,fd:inb.framesDropped||0,fz:inb.freezeCount||0};
       var codec='';r.forEach(function(x){if(x.type==='codec'&&x.id===inb.codecId)codec=x.mimeType.replace('video/','')});
       return name+': '+(inb.frameWidth||'?')+'×'+(inb.frameHeight||'?')+', '+Math.round(inb.framesPerSecond||0)+' bilder/s, '+mb.toFixed(1)+' Mbit/s, '+
-        'förlust '+lossPct.toFixed(1)+' %'+(rtt!=null?', ping '+Math.round(rtt*1000)+' ms':'')+(codec?', '+codec:'');
+        'förlust '+lossPct.toFixed(1)+' %'+(drop>0?', datorn tappade '+drop+' bilder':'')+(frz>0?', frös '+frz+' ggr':'')+(s.lim&&s.lim!=='none'?', mobilen begränsas av '+(LIMIT[s.lim]||s.lim):'')+(rtt!=null?', ping '+Math.round(rtt*1000)+' ms':'')+(codec?', '+codec:'');
     }).catch(function(){return ''}));
   });
   Promise.all(jobs).then(function(rs){
@@ -867,6 +868,15 @@ document.addEventListener('visibilitychange',function(){if(document.visibilitySt
 function flashUI(ms){var t=$('tv');t.classList.add('ui');clearTimeout(flashUI.t);flashUI.t=setTimeout(function(){t.classList.remove('ui')},ms||2500)}
 (function(){var show=function(){flashUI(2500)};$('tv').addEventListener('mousemove',show);$('tv').addEventListener('touchstart',show,{passive:true})})();
 
+/* Kameror sänker gärna bildfrekvensen när det är mörkt (längre exponering per bild).
+   Be om minst 30 bilder/s så att bilden hellre blir lite mörkare än hackig. Går det inte, behåll som det var. */
+function lockFps(track){
+  try{
+    var c=track.getCapabilities?track.getCapabilities():{},fr=c.frameRate;
+    if(fr&&fr.max&&fr.max<30)return;
+    track.applyConstraints({frameRate:{min:30,ideal:30}}).catch(function(){});
+  }catch(e){}
+}
 /* datorns egna kameror (räknas som tavelkamera), inklusive mobil kopplad som webbkamera via Camo, Iriun, DroidCam eller Telefonlänk */
 function startCam(devId){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){toast('Kameran kräver https eller localhost');return}
@@ -874,7 +884,7 @@ function startCam(devId){
   var video=devId?{deviceId:{exact:devId},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30}}:{facingMode:{ideal:'environment'},width:{ideal:1280},frameRate:{ideal:30}};
   navigator.mediaDevices.getUserMedia({video:video,audio:false})
     .then(function(st){
-      STREAM=st;layoutTV();tvStatus('');
+      STREAM=st;if(st.getVideoTracks()[0])lockFps(st.getVideoTracks()[0]);layoutTV();tvStatus('');
       var id=st.getVideoTracks()[0]&&st.getVideoTracks()[0].getSettings().deviceId;
       try{localStorage.setItem('dart_cam',id||devId||'')}catch(e){}
       fillCams(id||devId);
@@ -928,6 +938,7 @@ function tvListen(){
   TVL.unsub=DB.collection(P('cam')).onSnapshot(function(snap){
     snap.docChanges().forEach(function(ch){
       var id=ch.doc.id,d=ch.doc.data()||{};
+      if(RXS[id])RXS[id].lim=d.lim;
       if(ch.type==='removed'||d.ended){if(RXS[id]){var r=RXS[id].role;dropSession(id);tvStatus(ROLENAME[r]+' slutade filma.')}return}
       if(!d.offer||d.answer||RXS[id])return;
       if(!(d.ts>Date.now()-60000))return; /* gamla sessioner som aldrig avslutades */
@@ -1103,7 +1114,7 @@ function tuneSender(sender,br){
 var LIMIT={cpu:'mobilens processor',bandwidth:'wifi-nätet',other:'annat'};
 function sendStats(pc){
   if(TX.statT)clearInterval(TX.statT);
-  var last=null;
+  var last=null;sendStats.lim=null;
   TX.statT=setInterval(function(){
     if(TX.pc!==pc){clearInterval(TX.statT);return}
     pc.getStats().then(function(r){
@@ -1112,6 +1123,7 @@ function sendStats(pc){
       var mb=last?((o.bytesSent-last.b)*8/((o.timestamp-last.t)/1000)/1e6):0;last={b:o.bytesSent,t:o.timestamp};
       var txt=(o.frameWidth?o.frameWidth+'×'+o.frameHeight+', ':'')+(o.framesPerSecond?Math.round(o.framesPerSecond)+' bilder/s, ':'')+mb.toFixed(1)+' Mbit/s';
       var lim=o.qualityLimitationReason;
+      if(lim&&lim!==sendStats.lim&&TX.sid&&DB){sendStats.lim=lim;DB.doc(P('cam/'+TX.sid)).update({lim:lim}).catch(function(){})}
       if(lim&&lim!=='none')txt+='. Begränsas av '+(LIMIT[lim]||lim);
       $('csinfo').textContent=txt;
     }).catch(function(){});
@@ -1130,6 +1142,7 @@ function startSender(){
     var sid=uid()+uid(),base=P('cam/'+sid),pc=new RTCPeerConnection(ICE),role=TX.role;
     TX.sid=sid;TX.pc=pc;
     var track=st.getVideoTracks()[0],tr=null;
+    lockFps(track);
     try{track.contentHint='motion'}catch(e){} /* prioritera jämn rörelse framför skärpa i stillbild */
     try{tr=pc.addTransceiver(track,{direction:'sendonly',streams:[st],sendEncodings:[{maxBitrate:q.br,maxFramerate:30}]})}
     catch(e){pc.addTrack(track,st)}
