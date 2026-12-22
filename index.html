@@ -234,6 +234,7 @@ tr.q2 td.l{padding-left:.6em}
 .champ .nm{font-family:var(--disp);font-size:2.2rem;font-weight:700;color:var(--mustard);line-height:1.1}
 /* tv */
 #tv{position:fixed;inset:0;background:#000;z-index:80;overflow:hidden}
+body.tvon #app{display:none} /* sidan bakom TV-läget behöver inte ritas */
 #tvvid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:var(--board)}
 #tvvid.mirror{transform:scaleX(-1)}
 #tvveil{position:absolute;inset:0;background:linear-gradient(160deg,transparent 55%,#0000004d)}
@@ -302,7 +303,23 @@ var SETUP=[],DBL=[];
 var SEGSET={};SETUP.forEach(function(s){if(SEGSET[s.v]===undefined)SEGSET[s.v]=s.l});
 function finishers(){return S.cfg.doubleOut?DBL:SETUP.slice()}
 function one(v){var f=finishers();for(var i=0;i<f.length;i++)if(f[i].v===v)return f[i];return null}
-function two(rem){var f=finishers();for(var i=0;i<f.length;i++){var r=rem-f[i].v;if(r<1)continue;if(SEGSET[r])return[SEGSET[r],f[i].l]}return null}
+/* förberedande pil: helst singel, sen trippel, sen 25/bull, sist dubbel */
+function setupLbl(r,pass){
+  if(pass===0)return r>=1&&r<=20?''+r:null;
+  if(pass===1)return r%3===0&&r>=3&&r<=60?'T'+r/3:null;
+  if(pass===2)return r===25?'25':r===50?'BULL':null;
+  return SEGSET[r]||null;
+}
+/* bull som sista pil prövas först när inget vanligt singel/trippel + dubbel finns */
+var TWO_ORDER=[[0,0],[1,0],[0,1],[1,1],[2,2],[3,2]];
+function two(rem){var f=finishers();for(var o=0;o<TWO_ORDER.length;o++){var p=TWO_ORDER[o][0],bm=TWO_ORDER[o][1];
+  for(var i=0;i<f.length;i++){var isB=f[i].v===50;if(bm===0&&isB||bm===1&&!isB)continue;var r=rem-f[i].v;if(r<1)continue;var l=setupLbl(r,p);if(l)return[l,f[i].l]}}return null}
+/* minsta antal pilar som kan ge utgång på exakt rem (null = går inte) */
+function minDarts(rem){
+  if(one(rem))return 1;if(two(rem))return 2;
+  if(S.cfg.doubleOut)return checkout(rem)?3:null;
+  return rem<=180&&!IMPOSSIBLE[rem]?3:null;
+}
 function checkout(rem){
   if(rem<2||rem>170)return null;
   var a=one(rem);if(a)return[a.l];
@@ -310,7 +327,7 @@ function checkout(rem){
   for(var i=0;i<SETUP.length;i++){var r=rem-SETUP[i].v;if(r<2)continue;var c=two(r);if(c)return[SETUP[i].l].concat(c)}
   return null;
 }
-var IMPOSSIBLE={179:1,178:1,176:1,175:1,173:1,172:1,169:1,166:1,163:1,160:1,159:1};
+var IMPOSSIBLE={179:1,178:1,176:1,175:1,173:1,172:1,169:1,166:1,163:1};
 
 /* ---------- state ---------- */
 function def(){
@@ -572,6 +589,7 @@ function commit(score){
   if(score>180||IMPOSSIBLE[score]){toast('Omöjlig poäng: '+score);return}
   var L=ensureLeg(m),t=curTeam(m,L),rem=remaining(m,L,t),nr=rem-score;
   var p=S.ui.thrower||(curPlayer(m,L,t)||{}).id;
+  if(nr===0&&!minDarts(score)){toast('Går inte att gå ut på '+score+(S.cfg.doubleOut?' (dubbel ut)':''));return}
   if(nr===0){S.ui.modal={type:'finish',score:score,t:t,p:p};S.ui.buf='';render();return}
   var bust=nr<0||(S.cfg.doubleOut&&nr===1);
   L.visits.push({t:t,p:p,s:score,d:3,bust:bust});
@@ -802,7 +820,7 @@ function ask(text,yes,fn,danger){CONFIRM=fn;S.ui.modal={type:'confirm',text:text
 /* ---------- TV-läge och kamera ---------- */
 var STREAM=null,WAKE=null;
 function openTV(){
-  S.ui.tv=true;$('tv').hidden=false;document.body.style.overflow='hidden';TVPREV={};paintTV();layoutTV();keepAwake();flashUI(3000);
+  S.ui.tv=true;$('tv').hidden=false;document.body.classList.add('tvon');document.body.style.overflow='hidden';TVPREV={};paintTV();layoutTV();keepAwake();flashUI(3000);
   tvListen();fillCams();repBtn();
   var last=null;try{last=localStorage.getItem('dart_cam')}catch(e){}
   if(last==='phone'||!last)tvStatus(DB?'Filma med mobilen: öppna samma match på mobilen och tryck på Filma.':'');
@@ -840,7 +858,7 @@ function infoTick(){
 }
 function closeTV(){
   $('tvinfo').hidden=true;clearInterval(INFO.t);
-  S.ui.tv=false;$('tv').hidden=true;document.body.style.overflow='';
+  S.ui.tv=false;$('tv').hidden=true;document.body.classList.remove('tvon');document.body.style.overflow='';
   stopCam();tvUnlisten();stopRec();hideReplay();tvStatus('');
   if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen().catch(function(){});
 }
@@ -853,7 +871,7 @@ function flashUI(ms){var t=$('tv');t.classList.add('ui');clearTimeout(flashUI.t)
 function startCam(devId){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){toast('Kameran kräver https eller localhost');return}
   stopCam();dropRole('board');
-  var video=devId?{deviceId:{exact:devId},width:{ideal:1920},height:{ideal:1080}}:{facingMode:{ideal:'environment'},width:{ideal:1280}};
+  var video=devId?{deviceId:{exact:devId},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30}}:{facingMode:{ideal:'environment'},width:{ideal:1280},frameRate:{ideal:30}};
   navigator.mediaDevices.getUserMedia({video:video,audio:false})
     .then(function(st){
       STREAM=st;layoutTV();tvStatus('');
@@ -980,8 +998,9 @@ function acceptOffer(sid,offer,role){
 }
 
 /* ---------- repris: datorn spelar hela tiden in de senaste sekunderna i minnet ----------
-   Tre inspelare startar om var 21:e sekund, förskjutna 7 s. Då finns alltid en som har 14–21 s film. */
-var REC={stream:null,slots:[],type:''},REC_L=21000,REC_N=3,REP={url:null,timer:null,busy:false};
+   Två inspelare startar om var 30:e sekund, förskjutna 15 s. Då finns alltid en som har 15–30 s film.
+   (Varje inspelare kodar om videon hela tiden, så färre inspelare = mindre lagg på datorn.) */
+var REC={stream:null,slots:[],type:''},REC_L=30000,REC_N=2,REP={url:null,timer:null,busy:false};
 function replayOn(){try{return localStorage.getItem('dart_replay')!=='0'}catch(e){return true}}
 function repBtn(){var b=$('repbtn');if(b)b.textContent=replayOn()?'Repris: på':'Repris: av'}
 function recType(){
@@ -1001,7 +1020,7 @@ function startSlot(i){
   clearTimeout(s.timer);
   if(s.mr&&s.mr.state!=='inactive'){s.mr.ondataavailable=null;s.mr.onstop=null;try{s.mr.stop()}catch(e){}}
   var mr;
-  try{mr=new MediaRecorder(REC.stream,REC.type?{mimeType:REC.type,videoBitsPerSecond:2500000}:{})}catch(e){return}
+  try{mr=new MediaRecorder(REC.stream,REC.type?{mimeType:REC.type,videoBitsPerSecond:2000000}:{})}catch(e){return}
   var chunks=[];s.mr=mr;s.chunks=chunks;s.start=Date.now();
   mr.ondataavailable=function(e){if(e.data&&e.data.size)chunks.push(e.data)};
   try{mr.start(1000)}catch(e){return}
@@ -1558,7 +1577,7 @@ function viewModal(){
   var mo=S.ui.modal;
   if(mo.type==='finish')return '<div class="modal"><div class="box" role="dialog" aria-modal="true"><h2>Utgång på '+mo.score+'</h2>'+
     '<p class="muted">Hur många pilar gick åt i sista omgången? Det påverkar snittet.</p>'+
-    '<div class="grid3">'+[1,2,3].map(function(n){return '<button class="btn pri big" data-act="fin" data-v="'+n+'">'+n+'</button>'}).join('')+'</div>'+
+    '<div class="grid3">'+[1,2,3].map(function(n){var ok=n>=(minDarts(mo.score)||3);return '<button class="btn pri big" data-act="fin" data-v="'+n+'"'+(ok?'':' disabled')+'>'+n+'</button>'}).join('')+'</div>'+
     '<button class="btn sm wide" style="margin-top:10px" data-act="close">Avbryt</button></div></div>';
   if(mo.type==='img'){
     var im=null;S.photos.forEach(function(x){if(x.id===mo.id)im=x});
@@ -1742,7 +1761,7 @@ document.addEventListener('keydown',function(e){
     if(e.key==='Enter'&&e.target.id==='joincode'){var b=document.querySelector('[data-act="join"]');if(b)b.click()}
     return;
   }
-  if(S.ui.modal&&S.ui.modal.type==='finish'&&/^[123]$/.test(e.key)){finishLeg(+e.key);return}
+  if(S.ui.modal&&S.ui.modal.type==='finish'&&/^[123]$/.test(e.key)){if(+e.key>=(minDarts(S.ui.modal.score)||3))finishLeg(+e.key);return}
   if(S.ui.tv&&(e.key==='r'||e.key==='R')&&!e.ctrlKey&&!e.metaKey){if(REC.stream)showReplay('Repris',0);return}
   if(S.ui.tv&&(e.key==='i'||e.key==='I')&&!e.ctrlKey&&!e.metaKey){toggleInfo();return}
   if(S.ui.tv&&e.key==='Escape'&&!$('tvrep').hidden){hideReplay();return}
