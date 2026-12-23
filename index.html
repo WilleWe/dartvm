@@ -41,10 +41,14 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--green)}
     <div class="brow" id="tvA"><span class="cos"></span><i class="dot"></i><span class="tvn"></span><span class="tvl num"></span><span class="tvr num"></span></div>
     <div class="brow" id="tvB"><span class="cos"></span><i class="dot"></i><span class="tvn"></span><span class="tvl num"></span><span class="tvr num"></span></div>
   </div>
+  <div id="tvpad" hidden></div>
+  <div id="tvqr" hidden></div>
   <div id="tvbar">
     <select id="camsel" aria-label="Välj kamera"><option value="">Ingen kamera</option><option value="phone">Mobilen</option></select>
     <button class="btn sm" data-act="reptoggle" id="repbtn">Repris: på</button>
     <button class="btn sm" data-act="repshow">Visa repris (R)</button>
+    <button class="btn sm" data-act="tvpadt">Inmatning (K)</button>
+    <button class="btn sm" data-act="tvqrt">QR-kod (Q)</button>
     <button class="btn sm" data-act="tvinfo">Info (I)</button>
     <button class="btn sm" data-act="tvmirror">Spegla</button>
     <button class="btn sm" data-act="tvfull">Helskärm</button>
@@ -52,6 +56,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--green)}
     <span class="badge" style="align-self:center">Siffror och Enter på tangentbordet räknar</span>
   </div>
 </div>
+
+<div id="mod"></div>
 
 <div id="cs" hidden>
   <video id="csvid" playsinline muted autoplay></video>
@@ -235,6 +241,27 @@ tr.q2 td.l{padding-left:.6em}
 /* tv */
 #tv{position:fixed;inset:0;background:#000;z-index:80;overflow:hidden}
 body.tvon #app{display:none} /* sidan bakom TV-läget behöver inte ritas */
+#tvpad{position:absolute;left:3vmin;top:50%;transform:translateY(-50%);width:15em;font-size:clamp(12px,1.7vmin,19px);background:#16392af2;color:var(--cream);border-radius:.6em;padding:.7em;box-shadow:0 .5em 1.5em #0009}
+#tvpad .who{font-size:.85em;color:#cfe0d4;display:flex;justify-content:space-between;gap:.5em}
+#tvpad .who b{color:var(--cream)}
+#tvpad .disp{display:flex;align-items:baseline;justify-content:space-between;background:#0000004d;border-radius:.35em;padding:.15em .5em;margin:.4em 0}
+#tvpad .disp .v{font-family:var(--disp);font-weight:700;font-size:2.2em;line-height:1.1}
+#tvpad .disp .v.ph{opacity:.35}
+#tvpad .disp .after{font-size:.9em;color:#cfe0d4}
+#tvpad .disp .after.bust{color:#ff9d94}
+#tvpad .kp{display:grid;grid-template-columns:repeat(3,1fr);gap:.3em}
+#tvpad .kp button{background:#ffffff1a;color:var(--cream);border:0;border-radius:.35em;padding:.45em 0;font-size:1.05em;font-weight:700}
+#tvpad .kp button:active{background:#ffffff40}
+#tvpad .kp .ok{background:var(--mustard);color:var(--board)}
+#tvpad .kp .fin{background:var(--mustard);color:var(--board);font-size:1.5em;padding:.4em 0}
+#tvpad .kp button:disabled{opacity:.3}
+#tvpad h3{margin:0 0 .4em;font-family:var(--disp);font-size:1.2em}
+#tvqr{position:absolute;top:3vmin;left:3vmin;background:#fff;color:#16392a;border-radius:.6em;padding:.6em .6em .5em;text-align:center;font-size:clamp(11px,1.5vmin,17px);box-shadow:0 .5em 1.5em #0009}
+#tvqr img,.qrbox img{display:block;width:19vmin;height:19vmin;image-rendering:pixelated}
+#tvqr b{display:block;margin-top:.3em}
+.qrbox{display:flex;flex-direction:column;align-items:center;gap:8px;margin:6px 0 4px}
+.qrbox img{width:min(260px,70vw);height:min(260px,70vw);background:#fff;padding:8px;border-radius:12px}
+.lnk{background:none;border:0;padding:.3em;color:var(--dim);text-decoration:underline;font-size:.82rem;cursor:pointer}
 #tvvid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:var(--board)}
 #tvvid.mirror{transform:scaleX(-1)}
 #tvveil{position:absolute;inset:0;background:linear-gradient(160deg,transparent 55%,#0000004d)}
@@ -461,13 +488,18 @@ function standings(gid){
     A.p++;B.p++;A.lf+=la;A.la+=lb;B.lf+=lb;B.la+=la;
     if(m.winner===m.a){A.w++;B.l++;A.pts+=2}else{B.w++;A.l++;B.pts+=2}
   });
-  /* inbördes möte avgör vid lika poäng och legskillnad */
+  /* snitt bara från gruppspelet, så att tabellen inte ändras av slutspelsmatcher */
+  var GA=stats(groupMatches()).T;rows.forEach(function(r){r.avg=GA[r.t]?GA[r.t].avg:0});
+  /* inbördes möte avgör bara när exakt två är lika. Är tre lika (A slår B, B slår C, C slår A) går det runt, då avgör snittet. */
+  var tieKey=function(r){return r.pts+'/'+(r.lf-r.la)+'/'+r.lf},tied={};rows.forEach(function(r){var k=tieKey(r);tied[k]=(tied[k]||0)+1});
   function h2h(x,y){
+    if(tied[tieKey(x)]!==2)return 0;
     for(var i=0;i<S.matches.length;i++){var m=S.matches[i];
-      if(m.stage==='group'&&m.done&&((m.a===x&&m.b===y)||(m.a===y&&m.b===x)))return m.winner===x?-1:1}
+      if(m.stage==='group'&&m.done&&((m.a===x.t&&m.b===y.t)||(m.a===y.t&&m.b===x.t)))return m.winner===x.t?-1:1}
     return 0;
   }
-  rows.sort(function(x,y){return y.pts-x.pts||(y.lf-y.la)-(x.lf-x.la)||y.lf-x.lf||h2h(x.t,y.t)||tname(x.t).localeCompare(tname(y.t))});
+  /* poäng, legskillnad, vunna leg, inbördes möte, högst snitt */
+  rows.sort(function(x,y){return y.pts-x.pts||(y.lf-y.la)-(x.lf-x.la)||y.lf-x.lf||h2h(x,y)||y.avg-x.avg||tname(x.t).localeCompare(tname(y.t))});
   return rows;
 }
 function groupMatches(){return S.matches.filter(function(m){return m.stage==='group'})}
@@ -477,7 +509,8 @@ function allGroupsDone(){var ms=groupMatches();return ms.length>0&&ms.every(func
 function seedOrder(n){var r=[1];while(r.length<n){var m=r.length*2+1,o=[];for(var i=0;i<r.length;i++){o.push(r[i]);o.push(m-r[i])}r=o}return r}
 function cmpRow(x,y){
   var px=x.p?x.pts/x.p:0,py=y.p?y.pts/y.p:0,dx=x.p?(x.lf-x.la)/x.p:0,dy=y.p?(y.lf-y.la)/y.p:0;
-  return py-px||dy-dx||y.lf-x.lf||(teamAvg(y.t)-teamAvg(x.t));
+  var fx=x.p?x.lf/x.p:0,fy=y.p?y.lf/y.p:0;
+  return py-px||dy-dx||fy-fx||(y.avg||0)-(x.avg||0); /* per match, så att större grupper inte gynnas */
 }
 var AVGCACHE=null;
 function teamAvg(t){if(!AVGCACHE)AVGCACHE=stats();var o=AVGCACHE.T[t];return o?o.avg:0}
@@ -570,7 +603,9 @@ function ensureLeg(m){
 function curLeg(m){var L=m.legs[m.legs.length-1];return L&&!L.winner?L:(m.done&&L?L:{visits:[],winner:null,virt:true})}
 function legIndex(m,L){var i=m.legs.indexOf(L);return i<0?m.legs.length:i}
 function startTeam(m,i){var f=m.first==='b'?m.b:m.a,o=f===m.a?m.b:m.a;return i%2===0?f:o}
-function remaining(m,L,t){var r=S.cfg.start;for(var i=0;i<L.visits.length;i++){var v=L.visits[i];if(v.t===t&&!v.bust)r-=v.s}return r}
+/* handikapp: en spelare kan börja på en annan poäng än turneringens startpoäng */
+function startFor(m,t){return m&&m.hc&&m.hc[t]?m.hc[t]:S.cfg.start}
+function remaining(m,L,t){var r=startFor(m,t);for(var i=0;i<L.visits.length;i++){var v=L.visits[i];if(v.t===t&&!v.bust)r-=v.s}return r}
 function curTeam(m,L){var st=startTeam(m,legIndex(m,L));return L.visits.length%2===0?st:(st===m.a?m.b:m.a)}
 function curPlayer(m,L,t){var T=team(t);if(!T||!T.players.length)return null;var n=0;for(var i=0;i<L.visits.length;i++)if(L.visits[i].t===t)n++;return T.players[(n+legIndex(m,L))%T.players.length]}
 function dartsUsed(L,t){var d=0;for(var i=0;i<L.visits.length;i++)if(L.visits[i].t===t)d+=L.visits[i].d;return d}
@@ -621,9 +656,9 @@ function undo(){
   }
   render();
 }
-function setManual(m,a,b){
+function setManual(m,a,b,wo){
   if(m.done)unfinish(m);
-  m.legs=[];m.manual={a:a,b:b};m.done=true;m.winner=a>b?m.a:m.b;
+  m.legs=[];m.manual={a:a,b:b};if(wo)m.manual.wo=true;m.done=true;m.winner=a>b?m.a:m.b;
   if(m.stage==='ko')advance(m);
 }
 
@@ -808,6 +843,18 @@ function removeTournament(id){
   saveIdx(listIdx().filter(function(x){return x.id!==id}));
 }
 
+/* ---------- QR-kod (biblioteket laddas först när någon vill se en kod) ---------- */
+function loadQR(cb){
+  if(window.qrcode){cb();return}
+  var sc=document.createElement('script');
+  sc.src='https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
+  sc.onload=function(){window.qrcode?cb():toast('QR-koden kunde inte skapas')};
+  sc.onerror=function(){toast('QR-koden kräver internet')};
+  document.head.appendChild(sc);
+}
+function qrImg(url){var q=qrcode(0,'M');q.addData(url);q.make();return q.createDataURL(8,2)}
+function showQR(id){loadQR(function(){S.ui.modal={type:'qr',id:id,img:qrImg(shareUrl(id))};render()})}
+
 /* ---------- toast ---------- */
 var tt;
 function toast(msg,cls){
@@ -858,10 +905,11 @@ function infoTick(){
   });
 }
 function closeTV(){
-  $('tvinfo').hidden=true;clearInterval(INFO.t);
+  $('tvinfo').hidden=true;$('tvqr').hidden=true;clearInterval(INFO.t);
   S.ui.tv=false;$('tv').hidden=true;document.body.classList.remove('tvon');document.body.style.overflow='';
   stopCam();tvUnlisten();stopRec();hideReplay();tvStatus('');
   if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen().catch(function(){});
+  render(); /* en öppen utgångsruta flyttar tillbaka från TV-läget */
 }
 function keepAwake(){try{if(navigator.wakeLock&&!WAKE)navigator.wakeLock.request('screen').then(function(w){WAKE=w;w.addEventListener('release',function(){WAKE=null})}).catch(function(){})}catch(e){}}
 document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'&&(S.ui.tab==='match'||S.ui.tv))keepAwake()});
@@ -1196,9 +1244,46 @@ function endSender(){
 function closeSender(){endSender();$('cs').hidden=true;var v=$('csvid');if(v)v.srcObject=null}
 addEventListener('pagehide',function(){if(TX.sid)endSender()});
 
+/* ---------- TV-läge: inmatningsruta och QR-kod ---------- */
+var TVPAD=false;try{TVPAD=localStorage.getItem('dart_tvpad')==='1'}catch(e){}
+function toggleTVPad(){TVPAD=!TVPAD;try{localStorage.setItem('dart_tvpad',TVPAD?'1':'0')}catch(e){}paintPad()}
+function paintPad(){
+  var el=$('tvpad');if(!el)return;
+  var mo=S.ui.modal,fin=mo&&mo.type==='finish';
+  el.hidden=!(TVPAD||fin);if(el.hidden){el.innerHTML='';return}
+  var m=match(S.ui.match),h='';
+  if(fin){
+    var md=minDarts(mo.score)||3;
+    h='<h3>Utgång på '+mo.score+'!</h3><div class="who"><span>Hur många pilar i sista omgången?</span></div><div class="kp" style="margin-top:.5em">'+
+      [1,2,3].map(function(n){return '<button class="fin" data-act="fin" data-v="'+n+'"'+(n<md?' disabled':'')+'>'+n+'</button>'}).join('')+
+      '</div><div class="kp" style="grid-template-columns:1fr;margin-top:.3em"><button data-act="close">Avbryt</button></div>';
+  }else if(!m||S.ui.tab!=='match'){h='<div class="who">Öppna en match för att räkna.</div>'}
+  else if(m.done){h='<div class="who">Matchen är klar.</div>'}
+  else if(RO){h='<div class="who">Bara den som räknar kan mata in.</div>'}
+  else{
+    var L=curLeg(m),ct=curTeam(m,L),rem=remaining(m,L,ct),T=team(ct),buf=S.ui.buf,after='';
+    var cp=S.ui.thrower||((curPlayer(m,L,ct)||{}).id);
+    var who=esc(tname(ct))+(T&&T.players.length>1?' ('+esc(pname(ct,cp))+')':'');
+    if(buf!==''){var nr=rem-parseInt(buf,10);after=nr===0?'<span class="after">utgång!</span>':(nr<0||(S.cfg.doubleOut&&nr===1))?'<span class="after bust">bust</span>':'<span class="after">kvar '+nr+'</span>'}
+    h='<div class="who"><span>Kastar: <b>'+who+'</b></span><span>'+rem+' kvar</span></div>'+
+      '<div class="disp"><span class="v num'+(buf?'':' ph')+'">'+(buf||'0')+'</span>'+after+'</div>'+
+      '<div class="kp">'+[1,2,3,4,5,6,7,8,9].map(function(n){return '<button data-act="d" data-v="'+n+'">'+n+'</button>'}).join('')+
+      '<button data-act="bs" aria-label="Radera">⌫</button><button data-act="d" data-v="0">0</button><button class="ok" data-act="enter">OK</button>'+
+      '<button data-act="q" data-v="0">Miss</button><button data-act="q" data-v="180">180</button><button data-act="undo">Ångra</button></div>';
+  }
+  el.innerHTML=h;
+}
+function toggleTVQR(){
+  var el=$('tvqr');
+  if(!el.hidden){el.hidden=true;return}
+  if(!FIREBASE_CONFIG||!ROOM){toast('QR-koden kräver live-delning');return}
+  loadQR(function(){el.innerHTML='<img src="'+qrImg(shareUrl(ROOM))+'" alt="QR-kod till turneringen"><b>Skanna och följ live</b>'+esc(ROOM);el.hidden=false});
+}
+
 var TVPREV={};
 function paintTV(){
   if(!S.ui.tv)return;
+  paintPad();
   var m=match(S.ui.match);
   if(!m){$('tvround').textContent=S.cfg.name;$('tvleg').textContent='';return}
   var L=curLeg(m),ct=m.done?null:curTeam(m,L);
@@ -1272,9 +1357,9 @@ function render(){
       return '<button data-act="tab" data-v="'+t[0]+'" class="'+(on?'on':'')+'"'+(on?' aria-current="page"':'')+'><span class="ic" aria-hidden="true">'+t[1]+'</span>'+t[2]+'</button>';
     }).join('')+'</nav>';
   }
-  if(S.ui.modal)h+=viewModal();
   var ae=document.activeElement,keepId=ae&&ae.id;
   $('app').innerHTML=h;
+  $('mod').innerHTML=S.ui.modal?viewModal():''; /* utanför #app så att rutor syns även över TV-läget */
   if(keepId&&$(keepId))$(keepId).focus();
   paintTV();
 }
@@ -1373,7 +1458,7 @@ function viewSetup(){
   h+='<div class="card" style="margin-top:18px"><h2>Dela</h2>';
   if(!FIREBASE_CONFIG)h+='<p class="muted">Ingen Firebase-konfiguration i filen, så turneringen finns bara på den här enheten.</p>';
   else h+='<p class="muted">Alla med länken ser ställningen live. Koden är <span class="code">'+esc(ROOM)+'</span>.</p>'+
-    '<div class="grid2"><button class="btn go" data-act="share">Dela länken</button><button class="btn" data-act="sumcopy">Kopiera resultat</button></div>';
+    '<div class="grid3"><button class="btn go" data-act="share">Dela länken</button><button class="btn" data-act="qr" data-id="'+esc(ROOM)+'">QR-kod</button><button class="btn" data-act="sumcopy">Kopiera resultat</button></div>';
   h+='</div>';
   h+='<div class="card soft"><h2>Säkerhetskopia</h2><p class="muted">Allt sparas i den här webbläsaren. Kopiera säkerhetskopian om du vill flytta turneringen till en annan enhet utan att använda länken.</p>'+
     '<div class="grid2"><button class="btn sm" data-act="copy">Kopiera säkerhetskopia</button><button class="btn warn sm" data-act="deltour" data-id="'+esc(ROOM)+'">Ta bort turneringen</button></div></div>';
@@ -1413,7 +1498,7 @@ function viewGroups(){
         '<td class="num">'+(to&&to.darts?to.avg.toFixed(1):'–')+'</td><td class="num"><b>'+r.pts+'</b></td></tr>';
     });
     h+='</tbody></table>'+
-      '<p class="legend"><span class="key q"></span>Vidare'+(anyExtra?' <span class="key q2"></span>Vidare som en av '+(S.cfg.best>1?'de '+S.cfg.best+' bästa '+ORD[S.cfg.qual]:'bästa '+ORD1[S.cfg.qual])+' just nu':'')+'</p>';
+      '<p class="legend"><span class="key q"></span>Vidare'+(anyExtra?' <span class="key q2"></span>Vidare som en av '+(S.cfg.best>1?'de '+S.cfg.best+' bästa '+ORD[S.cfg.qual]:'bästa '+ORD1[S.cfg.qual])+' just nu':'')+'</p><p class="muted" style="font-size:.78rem;margin:4px 0 0">Vid lika poäng avgör legskillnad, vunna leg, inbördes möte och sist högst snitt i gruppspelet.</p>';
     var lastRd=null;
     ms.forEach(function(m){
       if(m.rd&&m.rd!==lastRd){h+='<div class="rd">Omgång '+m.rd+'</div>';lastRd=m.rd}
@@ -1430,7 +1515,7 @@ function viewGroups(){
 }
 function matchRow(m,showTitle){
   var la=legsWon(m,m.a),lb=legsWon(m,m.b),lv=live(m);
-  var right=m.done?'<span class="sc num"><span class="'+(m.winner===m.a?'win':'lose')+'">'+la+'</span>–<span class="'+(m.winner===m.b?'win':'lose')+'">'+lb+'</span></span>'
+  var right=m.done&&m.manual&&m.manual.wo?'<span class="sc num"><span class="win">WO</span></span>':m.done?'<span class="sc num"><span class="'+(m.winner===m.a?'win':'lose')+'">'+la+'</span>–<span class="'+(m.winner===m.b?'win':'lose')+'">'+lb+'</span></span>'
     :lv?'<span class="pill live">'+la+'–'+lb+' pågår</span>':'';
   var playable=m.a&&m.b;
   var label=m.done?'Visa':lv?'Fortsätt':(RO?'Visa':'Spela');
@@ -1525,28 +1610,29 @@ function viewMatch(){
 
   h+='<div class="slab"><div class="strip"></div><div class="halves">';
   [m.a,m.b].forEach(function(t){
-    var rem=remaining(m,L,t),co=m.done?null:checkout(rem),d=dartsUsed(L,t),sc=S.cfg.start-rem,won=legsWon(m,t),pips='';
+    var rem=remaining(m,L,t),co=m.done?null:checkout(rem),d=dartsUsed(L,t),sc=startFor(m,t)-rem,won=legsWon(m,t),pips='';
     for(var i=0;i<need(m);i++)pips+='<i class="'+(i<won?'on':'')+'"></i>';
     var cls=m.done?(m.winner===t?'act':'idle'):(ct===t?'act':'idle');
     h+='<div class="half '+cls+'"><div class="tn">'+esc(tname(t))+'</div>'+
       '<div class="pips" aria-label="'+won+' vunna leg">'+pips+'</div>'+
+      (m.hc&&m.hc[t]?'<div class="sub">Handikapp: börjar på '+m.hc[t]+'</div>':'')+
       '<div class="rem num">'+(m.manual?won:rem)+'</div>'+
       '<div class="co">'+(m.manual?'':co?co.join(' '):(rem<=170&&rem>1&&!m.done?'ingen utgång':'&nbsp;'))+'</div>'+
-      (m.manual?'<div class="sub">Angivet resultat</div>':matchSide(m,t,L,d,sc))+'</div>';
+      (m.manual?'<div class="sub">'+(m.manual.wo?(m.winner===t?'Vann på WO':'Lämnade WO'):'Angivet resultat')+'</div>':matchSide(m,t,L,d,sc))+'</div>';
   });
   h+='</div></div>';
 
   if(m.done){
     var nx=nextMatches(m.id)[0];
     h+='<div class="card" style="text-align:center"><div class="muted">Slutresultat</div>'+
-      '<div style="font-family:var(--disp);font-size:1.7rem;font-weight:700">'+esc(tname(m.winner))+' vann '+legsWon(m,m.winner)+'–'+legsWon(m,m.winner===m.a?m.b:m.a)+'</div>'+
+      '<div style="font-family:var(--disp);font-size:1.7rem;font-weight:700">'+esc(tname(m.winner))+' vann '+(m.manual&&m.manual.wo?'på WO':legsWon(m,m.winner)+'–'+legsWon(m,m.winner===m.a?m.b:m.a))+'</div>'+
       (nx&&!RO?'<button class="btn pri big wide" style="margin-top:12px" data-act="open" data-id="'+nx.id+'">Nästa match: '+esc(tname(nx.a))+' mot '+esc(tname(nx.b))+'</button>':'')+
       (RO?'':'<button class="btn sm" style="margin-top:10px" data-act="undo">'+(m.manual?'Ta bort resultatet':'Ångra sista kastet')+'</button>')+'</div>';
   }else if(RO){
     h+='<div class="card" style="text-align:center"><p class="muted" style="margin:0">'+(hasThrows(m)?'Matchen pågår. Ställningen uppdateras av den som räknar.':'Matchen har inte börjat än.')+'</p></div>';
   }else{
     var T=team(ct),cp=S.ui.thrower||((curPlayer(m,L,ct)||{}).id),rem0=remaining(m,L,ct);
-    if(!hasThrows(m))h+='<div class="grid2" style="margin-bottom:10px"><button class="btn sm" data-act="swapfirst">Låt '+esc(tname(m.first==='b'?m.a:m.b))+' börja</button><button class="btn sm" data-act="manual">Ange resultat direkt</button></div>';
+    if(!hasThrows(m))h+='<div class="grid2" style="margin-bottom:10px"><button class="btn sm" data-act="swapfirst">Låt '+esc(tname(m.first==='b'?m.a:m.b))+' börja</button><button class="btn sm" data-act="manual">Ange resultat / WO</button></div>';
     if(T&&T.players.length>1)h+='<div class="thr" role="group" aria-label="Vem kastar">'+(T?T.players.map(function(p){
       return '<button data-act="thr" data-id="'+p.id+'" class="'+(p.id===cp?'on':'')+'" aria-pressed="'+(p.id===cp)+'">'+esc(p.name)+'</button>';
     }).join(''):'')+'</div>';
@@ -1561,6 +1647,7 @@ function viewMatch(){
       '<div class="quick">'+[26,41,45,60,81,85,100,140].map(function(v){return '<button data-act="q" data-v="'+v+'">'+v+'</button>'}).join('')+'</div>'+
       '<div class="grid3" style="margin-top:8px"><button class="btn sm" data-act="q" data-v="0">Miss</button><button class="btn sm" data-act="q" data-v="180">180</button><button class="btn sm" data-act="undo">Ångra</button></div>'+
     '</div>';
+    if(!L.visits.length)h+='<div style="text-align:right;margin:-4px 0 8px"><button class="lnk" data-act="hc">Handikapp'+(m.hc?' (på)':'')+'</button></div>';
   }
 
   h+='<div class="'+(DB?'grid3':'grid2')+'" style="margin-bottom:12px"><button class="btn sm" data-act="tvon">TV-läge</button>'+(DB?'<button class="btn sm" data-act="sendcam">Filma</button>':'')+'<button class="btn sm" data-act="photo">Ta en bild</button></div>';
@@ -1588,6 +1675,7 @@ function viewMatch(){
 
 function viewModal(){
   var mo=S.ui.modal;
+  if(mo.type==='finish'&&S.ui.tv)return ''; /* visas i TV-lägets inmatningsruta i stället */
   if(mo.type==='finish')return '<div class="modal"><div class="box" role="dialog" aria-modal="true"><h2>Utgång på '+mo.score+'</h2>'+
     '<p class="muted">Hur många pilar gick åt i sista omgången? Det påverkar snittet.</p>'+
     '<div class="grid3">'+[1,2,3].map(function(n){var ok=n>=(minDarts(mo.score)||3);return '<button class="btn pri big" data-act="fin" data-v="'+n+'"'+(ok?'':' disabled')+'>'+n+'</button>'}).join('')+'</div>'+
@@ -1615,13 +1703,30 @@ function viewModal(){
       '<p class="muted">För matcher som spelats utan att räknas här. Leg räknas in i tabellen men inte i statistiken.</p>'+
       '<div class="stack">'+opts.map(function(o){
         return '<button class="btn wide" data-act="setmanual" data-v="'+o[0]+'-'+o[1]+'">'+esc(tname(m.a))+' <b class="num">'+o[0]+'–'+o[1]+'</b> '+esc(tname(m.b))+'</button>';
-      }).join('')+'</div><button class="btn sm wide" style="margin-top:12px" data-act="close">Avbryt</button></div></div>';
+      }).join('')+'</div>'+
+      '<h2 style="margin-top:16px">Walkover (WO)</h2><p class="muted">Vinnaren får segern och '+n+'–0 i leg. Inget räknas in i snitt eller statistik.</p>'+
+      '<div class="grid2"><button class="btn" data-act="setwo" data-v="a">'+esc(tname(m.a))+' vinner på WO</button><button class="btn" data-act="setwo" data-v="b">'+esc(tname(m.b))+' vinner på WO</button></div>'+
+      '<button class="btn sm wide" style="margin-top:12px" data-act="close">Avbryt</button></div></div>';
+  }
+  if(mo.type==='hc'){
+    var hm=match(S.ui.match);if(!hm)return '';
+    return '<div class="modal"><div class="box" role="dialog" aria-modal="true"><h2>Handikapp</h2>'+
+      '<p class="muted">Vilken poäng ska var och en börja på? Gäller resten av matchen. Turneringens startpoäng är '+S.cfg.start+'.</p>'+
+      '<div class="grid2">'+[['hcA',hm.a],['hcB',hm.b]].map(function(x){return '<label><span class="lbl">'+esc(tname(x[1]))+'</span><input id="'+x[0]+'" type="number" inputmode="numeric" min="2" max="1001" value="'+startFor(hm,x[1])+'"></label>'}).join('')+'</div>'+
+      '<div class="grid2" style="margin-top:12px"><button class="btn" data-act="hcclear">Inget handikapp</button><button class="btn go" data-act="hcsave">Spara</button></div>'+
+      '<button class="btn sm wide" style="margin-top:10px" data-act="close">Avbryt</button></div></div>';
+  }
+  if(mo.type==='qr'){
+    return '<div class="modal" data-act="close"><div class="box" role="dialog" aria-modal="true" style="text-align:center"><h2>Skanna för att följa</h2>'+
+      '<div class="qrbox"><img src="'+mo.img+'" alt="QR-kod till turneringen"><span class="code">'+esc(mo.id)+'</span></div>'+
+      '<p class="muted" style="word-break:break-all;font-size:.8rem">'+esc(shareUrl(mo.id))+'</p>'+
+      '<div class="grid2"><button class="btn" data-act="close">Stäng</button><button class="btn go" data-act="sharet" data-id="'+esc(mo.id)+'">Dela länken</button></div></div></div>';
   }
   if(mo.type==='tmenu'){
     var x=listIdx().filter(function(y){return y.id===mo.id})[0];if(!x)return '';
     return '<div class="modal"><div class="box" role="dialog" aria-modal="true"><h2>'+esc(x.name)+'</h2><p class="muted">Kod <span class="code">'+esc(x.id)+'</span></p><div class="stack">'+
       '<button class="btn pri wide" data-act="opent" data-id="'+esc(x.id)+'">Öppna</button>'+
-      (FIREBASE_CONFIG?'<button class="btn wide" data-act="sharet" data-id="'+esc(x.id)+'">Dela länken</button>':'')+
+      (FIREBASE_CONFIG?'<button class="btn wide" data-act="sharet" data-id="'+esc(x.id)+'">Dela länken</button><button class="btn wide" data-act="qr" data-id="'+esc(x.id)+'">Visa QR-kod</button>':'')+
       '<button class="btn wide" data-act="dupt" data-id="'+esc(x.id)+'">Ny turnering med samma spelare</button>'+
       '<button class="btn warn wide" data-act="deltour" data-id="'+esc(x.id)+'">'+(x.follow?'Sluta följa':'Ta bort turneringen')+'</button>'+
       '</div><button class="btn sm wide" style="margin-top:12px" data-act="close">Stäng</button></div></div>';
@@ -1641,7 +1746,7 @@ function resetsSchedule(fn){
   if(!S.started){fn();return}
   ask('Spelschemat görs om och alla resultat nollställs.','Fortsätt',fn);
 }
-var FREE={tab:1,open:1,back:1,close:1,home:1,copy:1,share:1,sumcopy:1,takeover:1,tvon:1,tvoff:1,cam:1,tvmirror:1,tvfull:1,bigimg:1,photo:1,sendcam:1,csflip:1,csstop:1,csrole:1,csq:1,tvinfo:1,reptoggle:1,repshow:1,repskip:1,
+var FREE={qr:1,tvpadt:1,tvqrt:1,tab:1,open:1,back:1,close:1,home:1,copy:1,share:1,sumcopy:1,takeover:1,tvon:1,tvoff:1,cam:1,tvmirror:1,tvfull:1,bigimg:1,photo:1,sendcam:1,csflip:1,csstop:1,csrole:1,csq:1,tvinfo:1,reptoggle:1,repshow:1,repskip:1,
   newt:1,opent:1,tmenu:1,join:1,paste:1,doimport:1,sharet:1,dupt:1,deltour:1,confirmyes:1};
 document.addEventListener('click',function(e){
   var b=e.target.closest('[data-act]');if(!b)return;
@@ -1667,6 +1772,9 @@ document.addEventListener('click',function(e){
   case 'repskip':hideReplay();return;
   case 'csq':TX.q=TX.q==='1080'?'720':'1080';try{localStorage.setItem('dart_q',TX.q)}catch(x){}csQBtn();if(TX.role)startSender();return;
   case 'tvinfo':toggleInfo();return;
+  case 'tvpadt':toggleTVPad();return;
+  case 'tvqrt':toggleTVQR();return;
+  case 'qr':showQR(id||ROOM);return;
   case 'csflip':TX.facing=TX.facing==='user'?'environment':'user';startSender();return;
   case 'csstop':closeSender();return;
   case 'takeover':takeOver();return;
@@ -1743,6 +1851,19 @@ document.addEventListener('click',function(e){
   case 'fin':finishLeg(+v);return;
   case 'swapfirst':var sm=match(S.ui.match);if(sm&&!hasThrows(sm)){sm.first=sm.first==='b'?'a':'b';sm.legs=[];render();save()}return;
   case 'manual':S.ui.modal={type:'manual'};render();return;
+  case 'setwo':
+    var wm=match(S.ui.match),wn;
+    if(wm){wn=need(wm);setManual(wm,v==='a'?wn:0,v==='a'?0:wn,true);S.ui.modal=null;render();save();toast(tname(wm.winner)+' vann på WO')}
+    return;
+  case 'hc':var hm0=match(S.ui.match);if(hm0&&!curLeg(hm0).visits.length){S.ui.modal={type:'hc'};render()}return;
+  case 'hcclear':var hm1=match(S.ui.match);if(hm1){delete hm1.hc;S.ui.modal=null;render();save();toast('Inget handikapp')}return;
+  case 'hcsave':
+    var hm2=match(S.ui.match);if(!hm2)return;
+    var va=parseInt($('hcA').value,10),vb=parseInt($('hcB').value,10);
+    if(!(va>=2&&va<=1001&&vb>=2&&vb<=1001)){toast('Välj en poäng mellan 2 och 1001');return}
+    var hc={};if(va!==S.cfg.start)hc[hm2.a]=va;if(vb!==S.cfg.start)hc[hm2.b]=vb;
+    if(Object.keys(hc).length)hm2.hc=hc;else delete hm2.hc;
+    S.ui.modal=null;render();save();toast('Handikapp sparat');return;
   case 'setmanual':
     var mm=match(S.ui.match),p=v.split('-');
     if(mm){setManual(mm,+p[0],+p[1]);S.ui.modal=null;render();save();toast('Resultatet sparat')}
@@ -1777,6 +1898,8 @@ document.addEventListener('keydown',function(e){
   if(S.ui.modal&&S.ui.modal.type==='finish'&&/^[123]$/.test(e.key)){if(+e.key>=(minDarts(S.ui.modal.score)||3))finishLeg(+e.key);return}
   if(S.ui.tv&&(e.key==='r'||e.key==='R')&&!e.ctrlKey&&!e.metaKey){if(REC.stream)showReplay('Repris',0);return}
   if(S.ui.tv&&(e.key==='i'||e.key==='I')&&!e.ctrlKey&&!e.metaKey){toggleInfo();return}
+  if(S.ui.tv&&(e.key==='k'||e.key==='K')&&!e.ctrlKey&&!e.metaKey){toggleTVPad();return}
+  if(S.ui.tv&&(e.key==='q'||e.key==='Q')&&!e.ctrlKey&&!e.metaKey){toggleTVQR();return}
   if(S.ui.tv&&e.key==='Escape'&&!$('tvrep').hidden){hideReplay();return}
   if(S.ui.tab!=='match'||S.ui.modal||RO||!ROOM)return;
   var m=match(S.ui.match);if(!m||m.done)return;
