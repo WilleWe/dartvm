@@ -147,6 +147,23 @@ th{color:var(--dim);font-weight:600;font-size:.78rem}
 td.l,th.l{text-align:left}
 tr.q td:first-child{box-shadow:inset 4px 0 0 var(--green)}
 tr.q td.l{padding-left:.6em}
+.fseg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:var(--paper2);border:1.5px solid var(--wire);border-radius:14px;padding:4px;margin-bottom:14px}
+.fseg button{border-radius:10px;padding:.5em .3em;font-weight:600;font-size:.9rem;color:var(--dim)}
+.fseg button.on{background:var(--paper);color:var(--red);box-shadow:0 1px 3px #2a242022}
+.plink{display:block;width:100%;text-align:left;padding:0;font:inherit;color:inherit}
+.plink .tm{text-decoration:underline;text-decoration-color:var(--wire);text-underline-offset:3px}
+tr.click{cursor:pointer}
+tr.click:hover td{background:var(--paper2)}
+.kv{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:10px 0}
+.kv div{background:var(--paper2);border-radius:12px;padding:8px 6px;text-align:center}
+.kv span{display:block;color:var(--dim);font-size:.72rem}
+.kv b{font-family:var(--disp);font-size:1.25rem;line-height:1.2}
+.dist{display:grid;grid-template-columns:auto 1fr auto;gap:4px 8px;align-items:center;font-size:.85rem;margin:6px 0 4px}
+.dist i{display:block;height:10px;border-radius:5px;background:var(--red);min-width:2px}
+.mrow{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;text-align:left;padding:.55em .2em;border-bottom:1.5px solid var(--paper2);font:inherit;color:inherit}
+.mrow small{display:block;color:var(--dim);font-size:.75rem}
+.wl{font-weight:700;font-size:.8rem;border-radius:6px;padding:.05em .4em;margin-right:6px}
+.wl.w{background:var(--green);color:var(--cream)}.wl.l{background:var(--paper2);color:var(--dim)}
 .pill{display:inline-block;font-size:.74rem;padding:.12em .6em;border-radius:99px;background:var(--paper2);color:var(--dim);white-space:nowrap}
 .pill.live{background:#fbe9c4;color:#8a5a00}
 .mrow{display:flex;align-items:center;gap:8px;padding:.6em 0;border-top:1.5px solid var(--paper2)}
@@ -667,7 +684,7 @@ function stats(ms){
   var P={},T={};
   S.teams.forEach(function(t){
     T[t.id]={n:t.name,darts:0,pts:0,v:0,best:0,t180:0,t140:0,t100:0,co:0,hco:0,legs:0,ld:0,bl:0};
-    t.players.forEach(function(p){P[p.id]={tid:t.id,n:t.players.length===1?t.name:p.name,team:t.players.length===1?'':t.name,darts:0,pts:0,v:0,best:0,t180:0,t140:0,t100:0,co:0,hco:0}});
+    t.players.forEach(function(p){P[p.id]={id:p.id,tid:t.id,n:t.players.length===1?t.name:p.name,team:t.players.length===1?'':t.name,darts:0,pts:0,v:0,best:0,t180:0,t140:0,t100:0,co:0,hco:0}});
   });
   (ms||S.matches).forEach(function(m){m.legs.forEach(function(L){
     L.visits.forEach(function(v){
@@ -684,6 +701,73 @@ function stats(ms){
   Object.keys(P).forEach(function(k){f(P[k])});Object.keys(T).forEach(function(k){f(T[k])});
   return{P:P,T:T,players:Object.keys(P).map(function(k){return f(P[k])}).filter(function(o){return o.darts>0}).sort(function(x,y){return y.avg-x.avg}),
          teams:Object.keys(T).map(function(k){return f(T[k])}).filter(function(o){return o.darts>0}).sort(function(x,y){return y.avg-x.avg})};
+}
+/* statistikfilter: gruppspel, slutspel eller allt */
+var STF='all';
+var STFS=[['group','Grupp'],['ko','Slutspel'],['all','Totalt']];
+function stMatches(f){f=f||STF;return S.matches.filter(function(m){return f==='all'||m.stage===f})}
+function fseg(){return '<div class="fseg" role="group" aria-label="Vilka matcher">'+STFS.map(function(x){
+  return '<button data-act="sf" data-v="'+x[0]+'" class="'+(STF===x[0]?'on':'')+'" aria-pressed="'+(STF===x[0])+'">'+x[1]+'</button>'}).join('')+'</div>'}
+/* detaljerad statistik för en spelare */
+function pdetail(pid,f){
+  var tid=null,T=null;S.teams.forEach(function(t){t.players.forEach(function(p){if(p.id===pid){tid=t.id;T=t}})});
+  if(!T)return null;
+  var o={darts:0,pts:0,v:0,busts:0,best:0,t180:0,t140:0,t100:0,co:0,hco:0,f9d:0,f9p:0,chance:0,lw:0,ll:0,bl:0,mw:0,ml:0,dist:[0,0,0,0,0,0],ms:[]};
+  stMatches(f).forEach(function(m){
+    if(m.a!==tid&&m.b!==tid)return;
+    var mine=0,opp=m.a===tid?m.b:m.a,thrown=false;
+    m.legs.forEach(function(L){
+      var rem={},nv=0;rem[m.a]=startFor(m,m.a);rem[m.b]=startFor(m,m.b);
+      L.visits.forEach(function(v){
+        var r=rem[v.t];
+        if(v.p===pid){
+          thrown=true;o.darts+=v.d;o.v++;nv++;
+          if(r<=170&&minDarts(r))o.chance++;
+          if(nv<=3){o.f9d+=v.d;if(!v.bust)o.f9p+=v.s}
+          if(v.bust)o.busts++;
+          else{o.pts+=v.s;if(v.s>o.best)o.best=v.s;
+            if(v.s===180)o.t180++;else if(v.s>=140)o.t140++;else if(v.s>=100)o.t100++;
+            o.dist[v.s>=180?5:v.s>=140?4:v.s>=100?3:v.s>=60?2:v.s>=26?1:0]++;
+            if(v.win){o.co++;if(v.s>o.hco)o.hco=v.s}}
+        }
+        if(!v.bust)rem[v.t]=r-v.s;
+      });
+      if(L.winner&&nv){if(L.winner===tid){o.lw++;var d=dartsUsed(L,tid);if(T.players.length===1&&(!o.bl||d<o.bl))o.bl=d}else o.ll++}
+    });
+    if(!thrown)return;
+    if(m.done){if(m.winner===tid)o.mw++;else o.ml++}
+    o.ms.push({m:m,opp:opp,avg:matchAvg(m,tid,pid)});
+  });
+  o.avg=o.darts?o.pts/o.darts*3:0;o.f9=o.f9d?o.f9p/o.f9d*3:0;
+  o.name=T.players.length===1?T.name:pname(tid,pid);o.team=T.players.length===1?'':T.name;o.tid=tid;
+  return o;
+}
+function viewPlayer(pid){
+  var o=pdetail(pid);if(!o)return '';
+  var h='<div class="modal"><div class="box" role="dialog" aria-modal="true" aria-label="Statistik för '+esc(o.name)+'">'+
+    '<h2>'+esc(o.name)+'</h2>'+(o.team?'<p class="muted" style="margin-top:-4px">'+esc(o.team)+'</p>':'')+fseg();
+  if(!o.darts){h+='<p class="muted">Inga räknade kast i '+(STF==='group'?'gruppspelet':STF==='ko'?'slutspelet':'turneringen')+' än.</p>'}
+  else{
+    var cell=function(l,v){return '<div><span>'+l+'</span><b class="num">'+v+'</b></div>'};
+    h+='<div class="kv">'+cell('Snitt',o.avg.toFixed(1))+cell('Första 9',o.f9.toFixed(1))+cell('Högsta kast',o.best)+
+      cell('Matcher',o.mw+'–'+o.ml)+cell('Leg',o.lw+'–'+o.ll)+cell('Kortaste leg',o.bl?o.bl+' p':'–')+
+      cell('Utgångar',o.co)+cell('Utgång %',o.chance?Math.round(o.co/o.chance*100)+'%':'–')+cell('Högsta ut',o.hco||'–')+
+      cell('180',o.t180)+cell('140+',o.t140)+cell('100+',o.t100)+'</div>';
+    h+='<p class="muted" style="font-size:.78rem;margin:0 0 10px">'+o.darts+' pilar, '+o.v+' rundor, '+o.busts+' bust. Utgång % är utgångar per runda där spelaren stod på en möjlig utgång.</p>';
+    var lab=['0–25','26–59','60–99','100–139','140–179','180'],mx=Math.max.apply(null,o.dist)||1,nv=o.v-o.busts||1;
+    h+='<h3 style="margin:8px 0 2px;font-size:1rem">Poäng per runda</h3><div class="dist">'+lab.map(function(l,i){
+      return '<span class="muted num">'+l+'</span><i style="width:'+(o.dist[i]/mx*100)+'%"></i><span class="num">'+o.dist[i]+' <span class="muted">('+Math.round(o.dist[i]/nv*100)+'%)</span></span>'}).join('')+'</div>';
+    if(STF==='all'){
+      var g=pdetail(pid,'group'),k=pdetail(pid,'ko');
+      if(g.darts&&k.darts)h+='<p style="margin:10px 0 0">Snitt i gruppspelet <b class="num">'+g.avg.toFixed(1)+'</b>, i slutspelet <b class="num">'+k.avg.toFixed(1)+'</b>.</p>';
+    }
+    h+='<h3 style="margin:14px 0 2px;font-size:1rem">Matcher</h3>'+o.ms.map(function(x){
+      var m=x.m,res=m.done?(m.winner===o.tid?'<span class="wl w">V</span>':'<span class="wl l">F</span>'):'<span class="wl l">…</span>';
+      return '<button class="mrow" data-act="open" data-id="'+m.id+'"><span>'+res+'mot <b>'+esc(tname(x.opp))+'</b><small>'+esc(mtitle(m))+'</small></span>'+
+        '<span class="num" style="text-align:right"><b>'+legsWon(m,o.tid)+'–'+legsWon(m,x.opp)+'</b><small>snitt '+(x.avg===null?'–':x.avg.toFixed(1))+'</small></span></button>';
+    }).join('');
+  }
+  return h+'<button class="btn sm wide" style="margin-top:14px" data-act="close">Stäng</button></div></div>';
 }
 function summary(){
   var L=[S.cfg.name,''];
@@ -1566,8 +1650,8 @@ function bmCard(m){
 
 /* ----- statistik ----- */
 function viewStats(){
-  var s=stats(),h=head()+'<div class="wrap">';
-  if(!s.players.length)h+='<div class="card"><h2>Ingen statistik än</h2><p class="muted">Snitt, högsta kast och utgångar fylls på när ni räknar matcher live. Resultat som anges direkt räknas inte in.</p></div>';
+  var s=stats(stMatches()),h=head()+'<div class="wrap">'+fseg();
+  if(!s.players.length)h+='<div class="card"><h2>Ingen statistik än</h2><p class="muted">'+(STF==='ko'?'Inga räknade slutspelsmatcher än. ':STF==='group'?'Inga räknade gruppmatcher än. ':'')+'Snitt, högsta kast och utgångar fylls på när ni räknar matcher live. Resultat som anges direkt räknas inte in.</p></div>';
   else{
     var top=s.players[0],hi=s.players.slice().sort(function(a,b){return b.best-a.best})[0],co=s.players.slice().sort(function(a,b){return b.hco-a.hco})[0];
     h+='<div class="grid3" style="margin-bottom:14px">'+
@@ -1575,11 +1659,11 @@ function viewStats(){
     h+='<div class="card"><h2>Spelare</h2><div style="overflow-x:auto"><table><thead><tr><th class="l">Spelare</th><th>Snitt</th><th>Bästa</th><th>100+</th><th>140+</th><th>180</th><th>Hög ut</th><th>Kortaste leg</th></tr></thead><tbody>';
     s.players.forEach(function(p){
       var to=s.T[p.tid];
-      h+='<tr><td class="l"><span class="tm">'+esc(p.n)+'</span>'+(p.team?'<span class="muted" style="font-size:.75rem">'+esc(p.team)+'</span>':'')+'</td>'+
+      h+='<tr class="click" data-act="pstat" data-id="'+p.id+'"><td class="l"><button class="plink" data-act="pstat" data-id="'+p.id+'"><span class="tm">'+esc(p.n)+'</span>'+(p.team?'<span class="muted" style="font-size:.75rem;display:block">'+esc(p.team)+'</span>':'')+'</button></td>'+
         '<td class="num"><b>'+p.avg.toFixed(1)+'</b></td><td class="num">'+p.best+'</td><td class="num">'+p.t100+'</td><td class="num">'+p.t140+'</td><td class="num">'+p.t180+'</td><td class="num">'+(p.hco||'–')+'</td>'+
         '<td class="num">'+(to&&to.bl&&!p.team?to.bl+' pilar':'–')+'</td></tr>';
     });
-    h+='</tbody></table></div><p class="muted" style="margin-top:6px">Snitt är poäng per tre pilar. Kortaste leg är minst antal pilar på en vunnen leg.</p></div>';
+    h+='</tbody></table></div><p class="muted" style="margin-top:6px">Tryck på en spelare för mer statistik. Snitt är poäng per tre pilar. Kortaste leg är minst antal pilar på en vunnen leg.</p></div>';
   }
   h+='</div>';return h;
 }
@@ -1731,6 +1815,7 @@ function viewModal(){
       '<button class="btn warn wide" data-act="deltour" data-id="'+esc(x.id)+'">'+(x.follow?'Sluta följa':'Ta bort turneringen')+'</button>'+
       '</div><button class="btn sm wide" style="margin-top:12px" data-act="close">Stäng</button></div></div>';
   }
+  if(mo.type==='player')return viewPlayer(mo.id);
   if(mo.type==='confirm')return '<div class="modal"><div class="box" role="alertdialog" aria-modal="true"><h2>Är du säker?</h2><p>'+esc(mo.text)+'</p>'+
     '<div class="grid2"><button class="btn" data-act="close">Avbryt</button><button class="btn '+(mo.danger?'pri':'go')+'" data-act="confirmyes">'+esc(mo.yes)+'</button></div></div></div>';
   return '';
@@ -1739,7 +1824,7 @@ function viewModal(){
 /* ---------- händelser ---------- */
 function openMatch(id){
   var om=match(id);if(!om)return;
-  S.ui.from=om.stage==='ko'?'ko':'groups';S.ui.match=id;S.ui.tab='match';S.ui.buf='';S.ui.thrower=null;S.ui.modal=null;
+  S.ui.from=S.ui.tab==='stats'?'stats':om.stage==='ko'?'ko':'groups';S.ui.match=id;S.ui.tab='match';S.ui.buf='';S.ui.thrower=null;S.ui.modal=null;
   keepAwake();render();saveLocal();scrollTo(0,0);
 }
 function resetsSchedule(fn){
@@ -1807,6 +1892,8 @@ document.addEventListener('click',function(e){
     return;
   case 'copy':copyText(btoa(unescape(encodeURIComponent(JSON.stringify(S)))),'Säkerhetskopian kopierad');return;
   /* navigering */
+  case 'sf':STF=v;render();return;
+  case 'pstat':S.ui.modal={type:'player',id:id};render();return;
   case 'tab':S.ui.tab=v;S.ui.match=null;render();saveLocal();scrollTo(0,0);return;
   case 'back':S.ui.match=null;S.ui.tab=S.ui.from||'groups';render();saveLocal();return;
   case 'open':openMatch(id);return;
