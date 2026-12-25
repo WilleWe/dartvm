@@ -246,12 +246,23 @@ tr.q2 td.l{padding-left:.6em}
 .plist .row input{flex:1}
 .gname{font-family:var(--disp);font-weight:700;font-size:1.15rem}
 /* slutspel */
-.brk{display:flex;gap:10px;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x proximity}
-.brkcol{min-width:210px;flex:1;scroll-snap-align:start}
-.brkcol h3{font-size:1rem;color:var(--dim)}
-.bm{border:1.5px solid var(--wire);border-radius:14px;padding:10px;margin-bottom:8px;background:var(--paper);font-size:.92rem}
-.bm .s{display:flex;justify-content:space-between;gap:6px;padding:.1em 0}
-.bm .s b{font-family:var(--disp);font-size:1.05rem}
+/* trädet: varje kolumn är lika hög, så nästa omgångs match hamnar mitt emellan de två den kommer från */
+.brk{display:flex;overflow-x:auto;padding-bottom:6px;margin:0 -6px;scroll-snap-type:x proximity}
+.brkcol{min-width:200px;flex:1;display:flex;flex-direction:column;scroll-snap-align:start}
+.brkcol h3{font-size:.9rem;color:var(--dim);text-align:center;white-space:nowrap;margin:0 0 4px;height:1.4em}
+.bslots{flex:1;display:flex;flex-direction:column}
+.bslot{flex:1;display:flex;align-items:center;position:relative;padding:5px 14px}
+.bslot>.bm{width:100%;margin:0;position:relative;z-index:1}
+.brkcol:not(:last-child) .bslot::after{content:"";position:absolute;right:0;width:14px;height:50%;border:0 solid var(--wire);border-right-width:2px}
+.brkcol:not(:last-child) .bslot:nth-child(odd)::after{top:50%;border-top-width:2px;border-top-right-radius:8px}
+.brkcol:not(:last-child) .bslot:nth-child(even)::after{bottom:50%;border-bottom-width:2px;border-bottom-right-radius:8px}
+.brkcol:not(:first-child) .bslot::before{content:"";position:absolute;left:0;top:50%;width:14px;border-top:2px solid var(--wire)}
+.brkcol:last-child .bm{border-color:var(--mustard);box-shadow:0 0 0 2px #E9A93A55}
+.bm{border:1.5px solid var(--wire);border-radius:14px;padding:8px 10px;margin-bottom:8px;background:var(--paper);font-size:.92rem}
+.bm .s{display:flex;align-items:baseline;gap:6px;padding:.1em 0}
+.bm .s .tm{flex:1;min-width:0}
+.bm .s i{font-style:normal;font-size:.75rem;color:var(--dim);font-variant-numeric:tabular-nums}
+.bm .s b{font-family:var(--disp);font-size:1.05rem;min-width:.8em;text-align:right}
 .champ{text-align:center;background:var(--board);color:var(--cream);border:0;overflow:hidden;padding:0}
 .champ .in{padding:18px}
 .champ .nm{font-family:var(--disp);font-size:2.2rem;font-weight:700;color:var(--mustard);line-height:1.1}
@@ -1625,13 +1636,21 @@ function viewKO(){
   }
   if(champion())h+=champCard();
   var rounds={};ks.forEach(function(m){if(m.bronze)return;(rounds[m.round]=rounds[m.round]||[]).push(m)});
+  var rk=Object.keys(rounds).map(Number).sort(function(a,b){return a-b});
+  /* ordna uppifrån från finalen, så att varje matchpar står ovanför matchen vinnarna går till */
+  for(var ri=rk.length-2;ri>=0;ri--){
+    var nx=rounds[rk[ri+1]],cur=rounds[rk[ri]],ord=[];
+    nx.forEach(function(n){['a','b'].forEach(function(sl){cur.forEach(function(m){if(m.next===n.id&&m.nextSlot===sl)ord.push(m)})})});
+    cur.forEach(function(m){if(ord.indexOf(m)<0)ord.push(m)});
+    rounds[rk[ri]]=ord;
+  }
   h+='<div class="brk">';
-  Object.keys(rounds).sort(function(a,b){return a-b}).forEach(function(r){
-    h+='<div class="brkcol"><h3>'+roundName(rounds[r][0])+'</h3>';
-    rounds[r].forEach(function(m){h+=bmCard(m)});
-    h+='</div>';
+  rk.forEach(function(r){
+    h+='<div class="brkcol"><h3>'+roundName(rounds[r][0])+'</h3><div class="bslots">';
+    rounds[r].forEach(function(m){h+='<div class="bslot">'+bmCard(m)+'</div>'});
+    h+='</div></div>';
   });
-  h+='</div>';
+  h+='</div><p class="muted" style="font-size:.78rem;margin-top:4px">Den lilla siffran efter namnet är snittet i matchen.</p>';
   var br=ks.filter(function(m){return m.bronze})[0];
   if(br)h+='<div class="card" style="margin-top:12px"><h2>Bronsmatch</h2>'+bmCard(br)+'</div>';
   if(!RO)h+='<button class="btn warn sm wide" style="margin-top:10px" data-act="rebuildko">Gör om slutspelsstegen</button>';
@@ -1640,9 +1659,10 @@ function viewKO(){
 }
 function bmCard(m){
   var la=legsWon(m,m.a),lb=legsWon(m,m.b),lv=live(m);
+  var av=function(t){var a=t?matchAvg(m,t):null;return a===null?'':'<i title="Snitt i matchen">'+a.toFixed(1)+'</i>'};
   return '<div class="bm">'+
-    '<div class="s"><span class="tm '+(m.done&&m.winner===m.a?'win':'')+'">'+esc(m.a?tname(m.a):'–')+'</span><b class="num">'+(m.a&&(m.done||lv)?la:'')+'</b></div>'+
-    '<div class="s"><span class="tm '+(m.done&&m.winner===m.b?'win':'')+'">'+esc(m.b?tname(m.b):'–')+'</span><b class="num">'+(m.b&&(m.done||lv)?lb:'')+'</b></div>'+
+    '<div class="s"><span class="tm '+(m.done&&m.winner===m.a?'win':'')+'">'+esc(m.a?tname(m.a):'–')+'</span>'+av(m.a)+'<b class="num">'+(m.a&&(m.done||lv)?la:'')+'</b></div>'+
+    '<div class="s"><span class="tm '+(m.done&&m.winner===m.b?'win':'')+'">'+esc(m.b?tname(m.b):'–')+'</span>'+av(m.b)+'<b class="num">'+(m.b&&(m.done||lv)?lb:'')+'</b></div>'+
     (m.wo?'<div class="muted" style="font-size:.8rem">Frilopp</div>':
       m.a&&m.b?'<button class="btn sm wide'+(!m.done&&!lv&&!RO?' pri':'')+'" style="margin-top:6px" data-act="open" data-id="'+m.id+'">'+(m.done?'Visa':lv?'Fortsätt':(RO?'Visa':'Spela'))+'</button>':
       '<div class="muted" style="margin-top:4px;font-size:.8rem">Väntar på spelare</div>')+'</div>';
